@@ -13,9 +13,10 @@ const remarkLintNoHtmlTags = (severity = 'warning') => {
       'list', 'horizontalline', 'tab', 'columns', 'details',
       'hero', 'title', 'superhero', 'edition', 'fragment', 'accordionitem', 'accordion', 'iframe', 'cards'
     ]
+    const selfClosingWrappers = ['Table']
 
     // Visit all HTML nodes to find unauthorized HTML tags
-    visit(tree, 'html', (node) => {
+    visit(tree, 'html', (node, _index, parent) => {
       const content = node.value
 
       // Check for any HTML tags that aren't custom components
@@ -25,8 +26,14 @@ const remarkLintNoHtmlTags = (severity = 'warning') => {
       while ((match = htmlTagRegex.exec(content)) !== null) {
         const [fullTag, isClosing, tagName, isSelfClosing] = match
 
-        // Skip if this tag is in the allowed components list
-        if (allowedComponents.includes(tagName.toLowerCase())) {
+        // Remark can include the following Markdown in the same HTML node.
+        const isSupportedWrapper = parent?.type === 'root'
+          && !isClosing
+          && selfClosingWrappers.includes(tagName)
+          && fullTag.endsWith('/>')
+          && !content.slice(0, match.index).trim()
+          && /^[ \t]*(?:[\r\n]|$)/.test(content.slice(htmlTagRegex.lastIndex))
+        if (isSupportedWrapper || allowedComponents.includes(tagName.toLowerCase())) {
           continue
         }
 
