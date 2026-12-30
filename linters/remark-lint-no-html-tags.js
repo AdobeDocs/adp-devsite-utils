@@ -1,4 +1,9 @@
+import { remark } from 'remark'
+import remarkGfm from 'remark-gfm'
 import { visit } from 'unist-util-visit'
+
+// A fragment after <Table /> cannot start document frontmatter.
+const markdownFragmentParser = remark().use(remarkGfm)
 
 const remarkLintNoHtmlTags = (severity = 'warning') => {
   return (tree, file) => {
@@ -15,8 +20,23 @@ const remarkLintNoHtmlTags = (severity = 'warning') => {
     ]
 
     // Visit all HTML nodes to find unauthorized HTML tags
-    visit(tree, 'html', (node) => {
+    visit(tree, 'html', function checkHtmlTags(node, _index, parent, lineOffset = 0) {
       const content = node.value
+
+      const tableTag = parent?.type === 'root'
+        && /^\s*<Table(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?\/>[ \t]*(?=\r\n?|\n|$)/.exec(content)
+      if (tableTag) {
+        // Keep the newline so a mid-document BOM isn't stripped by Remark.
+        const markdown = content.slice(tableTag[0].length)
+        if (markdown) {
+          const tagLineBreaks = (tableTag[0].match(/\r\n?|\n/g) ?? []).length
+          const markdownLineOffset = node.position.start.line - 1 + lineOffset + tagLineBreaks
+          visit(markdownFragmentParser.parse(markdown), 'html', (child, index, parent) => {
+            checkHtmlTags(child, index, parent, markdownLineOffset)
+          })
+        }
+        return
+      }
 
       // Check for any HTML tags that aren't custom components
       const htmlTagRegex = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?:\s+[^>]*)?(\/?)\s*>/g
@@ -33,11 +53,11 @@ const remarkLintNoHtmlTags = (severity = 'warning') => {
         // This is an unauthorized HTML tag - flag it
         const position = {
           start: {
-            line: node.position.start.line,
+            line: node.position.start.line + lineOffset,
             column: node.position.start.column + match.index + 1
           },
           end: {
-            line: node.position.start.line,
+            line: node.position.start.line + lineOffset,
             column: node.position.start.column + match.index + fullTag.length
           }
         }
